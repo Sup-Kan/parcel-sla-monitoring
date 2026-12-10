@@ -1,0 +1,45 @@
+# Python virtual environments
+.venv/
+venv/
+
+# Python cache and test/tool output
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+htmlcov/
+
+# Local secrets; keep a sanitized template as .env.example
+.env
+.env.*
+!.env.example
+
+# Generated full-scale datasets. Keep small, intentional samples under data/sample/.
+/data/*.parquet
+/data/**/*.parquet
+/data/*.csv
+/data/**/*.csv
+!/data/sample/**/*.parquet
+!/data/sample/**/*.csv
+
+# Generated audit reports and detailed CSV exports
+/audit_output/
+
+# Spark/Hadoop local runtime artifacts
+/spark-warehouse/
+/metastore_db/
+/derby.log
+/checkpoints/
+
+# Logs, build output, and operating-system files
+*.log
+build/
+dist/
+*.egg-info/
+.DS_Store
+Thumbs.db
+Desktop.ini

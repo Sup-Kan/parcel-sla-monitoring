@@ -1,0 +1,31 @@
+{
+  "late_threshold_minutes": 5,
+  "valid_regions": ["NORTH", "SOUTH", "CENTRAL", "HIGHLAND", "MEKONG"],
+  "valid_service_types": ["STANDARD", "ECONOMY", "EXPRESS"],
+  "valid_statuses": [
+    "CREATED",
+    "PICKED",
+    "IN_TRANSIT",
+    "OUT_FOR_DELIVERY",
+    "DELIVERED",
+    "FAILED",
+    "RETURNED"
+  ],
+  "min_capacity_per_hour": 1,
+  "min_weight_kg": 0,
+  "sla_hours_by_service": {
+    "ECONOMY": 72,
+    "EXPRESS": 24,
+    "STANDARD": 48
+  },
+  "sla_duration_tolerance_minutes": 0,
+  "allowed_transitions": {
+    "CREATED": ["PICKED", "FAILED", "RETURNED"],
+    "PICKED": ["IN_TRANSIT", "FAILED", "RETURNED"],
+    "IN_TRANSIT": ["IN_TRANSIT", "OUT_FOR_DELIVERY", "FAILED", "RETURNED"],
+    "OUT_FOR_DELIVERY": ["DELIVERED", "FAILED", "RETURNED"],
+    "DELIVERED": [],
+    "FAILED": [],
+    "RETURNED": []
+    }
+}

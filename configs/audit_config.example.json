@@ -1,0 +1,11 @@
+{
+  "late_threshold_minutes": 5,
+  "valid_regions": null,
+  "valid_service_types": null,
+  "valid_statuses": null,
+  "min_capacity_per_hour": 1,
+  "min_weight_kg": 0,
+  "sla_hours_by_service": null,
+  "sla_duration_tolerance_minutes": 0,
+  "allowed_transitions": null
+}

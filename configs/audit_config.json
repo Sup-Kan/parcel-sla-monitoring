@@ -20,12 +20,12 @@
   },
   "sla_duration_tolerance_minutes": 0,
   "allowed_transitions": {
-    "CREATED": ["PICKED", "FAILED", "RETURNED"],
-    "PICKED": ["IN_TRANSIT", "FAILED", "RETURNED"],
-    "IN_TRANSIT": ["IN_TRANSIT", "OUT_FOR_DELIVERY", "FAILED", "RETURNED"],
-    "OUT_FOR_DELIVERY": ["DELIVERED", "FAILED", "RETURNED"],
+    "CREATED": ["PICKED"],
+    "PICKED": ["IN_TRANSIT"],
+    "IN_TRANSIT": ["IN_TRANSIT", "OUT_FOR_DELIVERY"],
+    "OUT_FOR_DELIVERY": ["DELIVERED", "FAILED"],
     "DELIVERED": [],
-    "FAILED": [],
+    "FAILED": ["RETURNED"],
     "RETURNED": []
-    }
+  }
 }

@@ -28,6 +28,8 @@ htmlcov/
 
 # Generated audit reports and detailed CSV exports
 /audit_output/
+/audit_output_generated/
+/clean_output/
 
 # Spark/Hadoop local runtime artifacts
 /spark-warehouse/

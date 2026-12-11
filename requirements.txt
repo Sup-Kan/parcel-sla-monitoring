@@ -1,2 +1,5 @@
 pyarrow==26.0.1
 duckdb==2.0.1
+numpy==2.5.0
+pandas==3.0.6
+pyspark==4.3.0

@@ -108,7 +108,35 @@ def run_event_checks(
         output_dir / "high_event_parcels_events.csv",
     )
 
-    # Thu tu va transition: event_time tang dan, event_id lam tie-break.
+    # F01: de-duplicate tracking rows by the configured natural key before
+    # building status sequences. Keep rows with incomplete natural keys as-is.
+    con.execute("""CREATE OR REPLACE TEMP VIEW tracking_transition_input AS
+        WITH ranked AS (
+            SELECT *,
+                CASE
+                    WHEN parcel_id IS NOT NULL AND hub_id IS NOT NULL
+                     AND event_time IS NOT NULL AND status IS NOT NULL
+                    THEN ROW_NUMBER() OVER (
+                        PARTITION BY parcel_id, hub_id, event_time, status
+                        ORDER BY event_id ASC NULLS LAST
+                    )
+                    ELSE 1
+                END AS natural_key_rank
+            FROM tracking
+            WHERE parcel_id IS NOT NULL AND event_time IS NOT NULL
+        )
+        SELECT * EXCLUDE (natural_key_rank)
+        FROM ranked
+        WHERE natural_key_rank = 1""")
+    transition_rows_before_dedup = int(fetch_scalar(
+        con,
+        "SELECT COUNT(*) FROM tracking WHERE parcel_id IS NOT NULL AND event_time IS NOT NULL",
+    ) or 0)
+    transition_rows_after_dedup = int(fetch_scalar(
+        con, "SELECT COUNT(*) FROM tracking_transition_input"
+    ) or 0)
+
+    # Ordering follows F01: event_time ascending, event_id tie-break.
     con.execute("""CREATE OR REPLACE TEMP VIEW tracking_transitions AS
         SELECT
             parcel_id, event_id, event_time, status,
@@ -120,8 +148,7 @@ def run_event_checks(
                 PARTITION BY parcel_id
                 ORDER BY event_time ASC NULLS LAST, event_id ASC NULLS LAST
             ) AS previous_status
-        FROM tracking
-        WHERE parcel_id IS NOT NULL AND event_time IS NOT NULL""")
+        FROM tracking_transition_input""")
     copy_csv(
         con,
         """SELECT previous_status, status AS next_status, COUNT(*) AS pair_count
@@ -134,7 +161,9 @@ def run_event_checks(
     transition_configured = config.get("allowed_transitions") is not None
     transition_result: dict[str, Any] = {
         "configured": transition_configured,
-        "ordering": "event_time ASC, event_id ASC; NULLS LAST",
+        "ordering": "Natural-key duplicates removed first; event_time ASC, event_id ASC; NULLS LAST",
+        "duplicate_rows_removed_before_transitions": transition_rows_before_dedup - transition_rows_after_dedup,
+        "transition_input_rows_after_dedup": transition_rows_after_dedup,
         "violation_count": None,
         "allowed_transitions": config.get("allowed_transitions"),
         "note": (

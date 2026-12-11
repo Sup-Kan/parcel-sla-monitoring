@@ -143,18 +143,33 @@ def run_audit(
             "sla": {**sla, "detail_file": str(output_dir / "delivered_sla_detail.csv")},
             "sla_definition_consistency": sla_consistency,
             "configuration": config,
-            "limitations": [
-                "Khong co manifest/ground truth nen chi tinh duoc ty le quan sat, khong xac minh duoc ty le loi generator co chu dich tao.",
+            "generation_metadata": {
+                "manifest_file": str(data_dir / "generation_manifest.json"),
+                "ground_truth_file": str(data_dir / "ground_truth.csv"),
+                "present": (data_dir / "generation_manifest.json").is_file()
+                    and (data_dir / "ground_truth.csv").is_file(),
+            },
+            "limitations": (
+                ([
+                    "Khong co manifest/ground truth nen chi tinh duoc ty le quan sat, khong xac minh duoc ty le loi generator co chu dich tao."
+                ] if not ((data_dir / "generation_manifest.json").is_file()
+                          and (data_dir / "ground_truth.csv").is_file()) else [])
+                + ([] if transition_configured else [
+                    "Khong ket luan transition sai khi allowed_transitions chua duoc cau hinh."
+                ])
+                + ([] if config.get("sla_hours_by_service") else [
+                    "Khong kiem tra mapping SLA 24/48/72 gio neu sla_hours_by_service chua duoc cau hinh."
+                ])
+                + [
                 "Cac danh muc region/service_type/status trong tu dien la gia tri quan sat; can allowlist trong config de bien thanh rang buoc nghiep vu.",
-                "Khong ket luan transition sai neu allowed_transitions chua duoc cau hinh.",
-                "SLA dung promised_time trong parcel; mapping 24/48/72 gio chi duoc kiem tra neu co sla_hours_by_service.",
                 "Duplicate theo event_id va natural key la hai dinh nghia khac nhau va co the chong lap; khong cong chung de tao mot tong duplicate.",
-                "Timestamp can giu quy uoc Asia/Ho_Chi_Minh nhu metadata Parquet; DuckDB audit kieu timestamp co timezone nhung khong tu xac nhan ten IANA timezone goc.",
+                "Timestamp duoc audit theo instant co timezone; chuyen sang Asia/Ho_Chi_Minh khi hien thi theo quy uoc du an.",
                 "DuckDB TIMESTAMP WITH TIME ZONE co do phan giai microsecond; neu event_time thuc su khac nhau chi o muc nanosecond, thu tu co the mat do phan giai nay.",
                 "Transition va final state bo qua tracking rows co event_time NULL; cac dong nay van nam trong null report va event-count report.",
                 "Event-count buckets dem theo parcel_id duy nhat, khong NULL; cac parcel row co parcel_id NULL duoc loai khoi buckets.",
                 "SLA loai parcel_id NULL va cac parcel_id bi trung de tranh nhan ban ket qua hoac chon promised_time khong duy nhat.",
-            ],
+                ]
+            ),
         }
         write_json(output_dir / "audit_report.json", report)
         write_text_report(output_dir / "audit_summary.txt", report)

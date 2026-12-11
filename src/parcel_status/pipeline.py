@@ -63,7 +63,7 @@ def run_f02(
         raise FileNotFoundError(f"Không tìm thấy bảng join F01: {event_path}")
 
     output_dir.mkdir(parents=True, exist_ok=True)
-    marker = output_dir / ".project16_f02_output"
+    marker = output_dir / ".project16_parcel_status_output"
     if any(output_dir.iterdir()) and not marker.is_file():
         raise ValueError("Output F02 đã có dữ liệu và không được đánh dấu; hãy chọn thư mục output riêng/rỗng.")
     marker.write_text("Managed output directory for PROJECT_16 F02.\n", encoding="utf-8")
@@ -87,12 +87,10 @@ def run_f02(
         parcels = parcels_all.select(*sorted(PARCEL_COLUMNS))
         events = events_all.select(*sorted(EVENT_COLUMNS))
 
-        # F02 reports the state known by the cutoff: both the business event and
-        # its ingestion must be at or before as_of. This makes late arrival explicit.
+        # F02 is an event-time snapshot. The business requirement defines state
+        # at as_of using event_time; ingest_time is retained in F01 for late-arrival analysis.
         cutoff = F.lit(as_of.astimezone(timezone.utc).replace(tzinfo=None))
-        eligible = events.filter(
-            (F.col("event_time") <= cutoff) & (F.col("ingest_time") <= cutoff)
-        )
+        eligible = events.filter(F.col("event_time") <= cutoff)
         order = Window.partitionBy("parcel_id").orderBy(
             F.col("event_time").desc_nulls_last(), F.col("event_id").desc_nulls_last()
         )
@@ -107,7 +105,14 @@ def run_f02(
                 F.col("is_transition_valid").alias("final_transition_valid"),
             )
         )
-        states = parcels.join(latest, "parcel_id", "left").withColumn(
+        delivered_times = (
+            eligible.filter(F.col("status") == "DELIVERED")
+            .groupBy("parcel_id")
+            .agg(F.min("event_time").alias("delivered_time"))
+        )
+        states = parcels.join(latest, "parcel_id", "left").join(
+            delivered_times, "parcel_id", "left"
+        ).withColumn(
             "final_status", F.coalesce(F.col("final_status"), F.lit("NO_EVENT"))
         ).withColumn(
             "as_of", cutoff.cast("timestamp")
@@ -115,12 +120,12 @@ def run_f02(
             "is_terminal", F.col("final_status").isin(TERMINAL_STATUSES)
         ).withColumn(
             "is_late",
-            ((F.col("final_status") == "DELIVERED") & (F.col("final_event_time") > F.col("promised_time")))
+            F.coalesce(F.col("delivered_time") > F.col("promised_time"), F.lit(False))
             | (~F.col("final_status").isin(TERMINAL_STATUSES) & (F.col("as_of") > F.col("promised_time"))),
         ).withColumn(
             "late_reason",
             F.when(
-                (F.col("final_status") == "DELIVERED") & (F.col("final_event_time") > F.col("promised_time")),
+                F.col("delivered_time") > F.col("promised_time"),
                 F.lit("DELIVERED_AFTER_PROMISE"),
             ).when(
                 ~F.col("final_status").isin(TERMINAL_STATUSES) & (F.col("as_of") > F.col("promised_time")),
@@ -145,11 +150,11 @@ def run_f02(
             "output_dir": str(output_dir),
             "spark_version": spark.version,
             "as_of": as_of.isoformat(),
-            "cutoff_policy": "Include event only when event_time <= as_of AND ingest_time <= as_of; this reports state known at the cutoff.",
+            "cutoff_policy": "Include event when event_time <= as_of. ingest_time is not used as a cutoff; this is an event-time state snapshot.",
             "event_order": ["event_time ASC", "event_id ASC"],
             "terminal_statuses": TERMINAL_STATUSES,
             "failed_policy": "FAILED is terminal when it is the latest eligible event; a later RETURNED event makes RETURNED the final status.",
-            "late_policy": "DELIVERED is late when final_event_time > promised_time; a nonterminal parcel is late when as_of > promised_time. FAILED and RETURNED are terminal.",
+            "late_policy": "Late when delivered_time > promised_time OR the parcel is nonterminal and as_of > promised_time. FAILED and RETURNED are terminal.",
             "transition_policy": "Use all F01 Clean joined events, including rows flagged is_transition_valid=false; the flag on the final event is retained for review.",
             "parcel_rows": total,
             "status_counts": status_counts,
@@ -164,7 +169,7 @@ def run_f02(
                 "returned_parcels": str(output_dir / "returned_parcels"),
             },
         }
-        with (output_dir / "f02_summary.json").open("w", encoding="utf-8") as file:
+        with (output_dir / "parcel_status_summary.json").open("w", encoding="utf-8") as file:
             json.dump(summary, file, ensure_ascii=False, indent=2)
         return summary
     finally:

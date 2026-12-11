@@ -30,6 +30,7 @@ htmlcov/
 /audit_output/
 /audit_output_generated/
 /clean_output/
+/parcel_status_output/
 
 # Spark/Hadoop local runtime artifacts
 /spark-warehouse/

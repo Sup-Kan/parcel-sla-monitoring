@@ -15,3 +15,7 @@
 # quarantine/{hub,parcel,tracking}, transition_violations/ và clean_summary.json
 # trong clean_output/.
 \.venv\Scripts\python.exe -X utf8 src\clean_logistics_data.py --data-dir data --output-dir clean_output --config configs\audit_config.json
+
+# F02: trạng thái cuối theo as_of, kiện trễ, FAILED và RETURNED
+# --as-of yêu cầu thời điểm ISO-8601 có múi giờ; ví dụ dưới đây là UTC.
+\.venv\Scripts\python.exe -X utf8 src\calculate_parcel_status.py --f01-output-dir clean_output --output-dir f02_output --as-of 2026-12-12T00:00:00Z

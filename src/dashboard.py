@@ -4,9 +4,13 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
+from datetime import datetime, timezone
+from pathlib import Path
 
 import altair as alt
+import pandas as pd
 import streamlit as st
 from pyspark.sql import functions as F
 
@@ -23,7 +27,30 @@ def arguments():
     parser.add_argument("--kpi", default=os.getenv("P16_KPI"), required=not bool(os.getenv("P16_KPI")))
     parser.add_argument("--hub-stats", default=os.getenv("P16_HUB_STATS"), required=not bool(os.getenv("P16_HUB_STATS")))
     parser.add_argument("--hub", default=os.getenv("P16_HUB"), required=not bool(os.getenv("P16_HUB")))
+    parser.add_argument("--local-output-dir", default="results/F05/L")
     return parser.parse_known_args()[0]
+
+
+def save_local_snapshot(local_output_dir: str, counts: dict, late_count: int, late: pd.DataFrame,
+                        kpi: pd.DataFrame, hubs: pd.DataFrame, backlog: int, latest_event_time,
+                        selected_day: str, selected_region: str, selected_service: str) -> None:
+    destination = Path(local_output_dir).expanduser()
+    destination.mkdir(parents=True, exist_ok=True)
+    snapshot = {
+        "saved_at_utc": datetime.now(timezone.utc).isoformat(),
+        "latest_event_time": latest_event_time,
+        "filters": {"day": selected_day, "region": selected_region, "service_type": selected_service},
+        "status_counts": counts,
+        "late_parcel_count": late_count,
+        "open_hub_backlog": backlog,
+    }
+    temporary_json = destination / ".dashboard_snapshot.json.tmp"
+    temporary_json.write_text(json.dumps(snapshot, ensure_ascii=False, indent=2, default=str) + "\n", encoding="utf-8")
+    os.replace(temporary_json, destination / "dashboard_snapshot.json")
+    for filename, frame in (("late_parcels.csv", late), ("delivery_kpi.csv", kpi), ("hub_stats.csv", hubs)):
+        temporary_csv = destination / f".{filename}.tmp"
+        frame.to_csv(temporary_csv, index=False, encoding="utf-8-sig")
+        os.replace(temporary_csv, destination / filename)
 
 
 @st.cache_resource
@@ -88,6 +115,8 @@ def live_view():
         args.status, args.late, args.kpi, args.hub_stats, args.hub,
         selected_day, selected_region, selected_service,
     )
+    save_local_snapshot(args.local_output_dir, counts, late_count, late, kpi, hubs, backlog,
+                        latest_event_time, selected_day, selected_region, selected_service)
     row = kpi.iloc[0].to_dict() if len(kpi) == 1 else {}
     delivered = counts.get("DELIVERED", 0)
     a, b, c, d, e, f = st.columns(6)
@@ -98,6 +127,7 @@ def live_view():
     e.metric("FAILED / RETURNED", f"{counts.get('FAILED', 0):,} / {counts.get('RETURNED', 0):,}")
     f.metric("Backlog mở tại hub", f"{backlog:,}")
     st.caption(f"Thời điểm tracking mới nhất trong snapshot: {latest_event_time or 'chưa có'}")
+    st.caption(f"Bản kết quả local: {args.local_output_dir}")
     st.subheader("KPI giao hàng")
     if len(kpi):
         st.dataframe(kpi, hide_index=True, width="stretch")

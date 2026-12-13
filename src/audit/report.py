@@ -9,13 +9,15 @@ from .common import json_safe, write_json
 
 def write_text_report(path: Path, report: dict[str, Any]) -> None:
     lines: list[str] = []
-    lines.append("AUDIT DATASET - logistics_sim_scale_L")
+    scale_name = report.get("scale_name", "L")
+    scale_counts = report.get("scale", report["scale_L"])
+    lines.append(f"AUDIT DATASET - logistics_sim_scale_{scale_name}")
     lines.append(f"Generated: {report['generated_at']}")
     lines.append(f"Data directory: {report['data_dir']}")
     lines.append("")
 
-    lines.append("1. SCALE L")
-    for table, result in report["scale_L"].items():
+    lines.append(f"1. SCALE {scale_name}")
+    for table, result in scale_counts.items():
         lines.append(
             f"- {table}: {result['actual']:,} / {result['target']:,} "
             f"({result['status']}, delta {result['delta']:+,})"

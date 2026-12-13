@@ -6,7 +6,7 @@ from pathlib import Path
 
 from pyspark.sql import functions as F
 
-from storage.hadoop import join_uri, write_json
+from storage.hadoop import default_local_output_dir, join_uri, mirror_hdfs_tree_to_local, write_json
 from storage.spark import create_spark
 
 SPECS = [("overall", []), ("region", ["region"]), ("service_type", ["service_type"]),
@@ -22,10 +22,12 @@ def main() -> int:
     parser.add_argument("--status", required=True, help="F02 parcel_status Parquet snapshot on HDFS")
     parser.add_argument("--hub", required=True, help="Raw hub.parquet path on HDFS")
     parser.add_argument("--output", default="hdfs://localhost:9000/project16/serving/L")
+    parser.add_argument("--local-output-dir", default=None, help="Thư mục local nhận KPI; mặc định results/F03/<scale>.")
     parser.add_argument("--region-by", choices=["dest", "origin"], default="dest")
     parser.add_argument("--day-by", choices=["delivered", "created"], default="delivered")
     parser.add_argument("--exclude-invalid", action="store_true")
     args = parser.parse_args()
+    local_output_dir = args.local_output_dir or default_local_output_dir("F03", args.output)
     spark = create_spark("PROJECT_16_F03_Delivery_KPI")
     try:
         status = spark.read.parquet(args.status)
@@ -67,6 +69,14 @@ def main() -> int:
                   "overall": overall, "level_sums_equal_total": checks, "all_levels_add_up": all(checks.values()),
                   "spark_master": spark.sparkContext.master}
         write_json(spark, join_uri(args.output, "delivery_kpi", f"{snapshot}.json"), report)
+        local_path = mirror_hdfs_tree_to_local(
+            spark, join_uri(args.output, "delivery_kpi"), local_output_dir
+        )
+        report["local_output_dir"] = str(local_path)
+        (local_path / f"{snapshot}.json").write_text(
+            json.dumps(report, ensure_ascii=False, indent=2, default=str) + "\n",
+            encoding="utf-8",
+        )
         print(json.dumps(report, ensure_ascii=False, indent=2, default=str))
         return 0 if report["all_levels_add_up"] else 1
     finally:

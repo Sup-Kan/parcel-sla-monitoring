@@ -12,7 +12,7 @@ from pyspark.sql import functions as F
 
 from .quality import clean_dimension, with_reasons, write_partitioned_result
 from .schema import TABLE_COLUMNS, read_table, stage_spark_compatible_inputs
-from storage.hadoop import delete, join_uri, list_names, mkdirs, paths_overlap, prepare_hdfs_inputs, write_json, write_text
+from storage.hadoop import delete, join_uri, list_names, mkdirs, mirror_hdfs_tree_to_local, paths_overlap, prepare_hdfs_inputs, write_json, write_text
 from storage.spark import create_spark
 
 ALLOWED_TRANSITIONS = {
@@ -51,7 +51,13 @@ def mark_transition_validity(tracking, allowed_transitions):
     )
 
 
-def run_clean(data_dir: str | Path, output_dir: str | Path, config_path: Path, app_name: str) -> dict[str, Any]:
+def run_clean(
+    data_dir: str | Path,
+    output_dir: str | Path,
+    config_path: Path,
+    app_name: str,
+    local_output_dir: str | Path | None = None,
+) -> dict[str, Any]:
     data_dir = str(data_dir)
     output_dir = str(output_dir)
     if paths_overlap(data_dir, output_dir):
@@ -287,6 +293,13 @@ def run_clean(data_dir: str | Path, output_dir: str | Path, config_path: Path, a
             "all_accounting_matches": all(stats["accounting_matches"] for stats in table_stats.values()),
         }
         write_json(spark, join_uri(output_uri, "clean_summary.json"), summary)
+        if local_output_dir is not None:
+            local_path = mirror_hdfs_tree_to_local(spark, output_uri, local_output_dir)
+            summary["local_output_dir"] = str(local_path)
+            (local_path / "clean_summary.json").write_text(
+                json.dumps(summary, ensure_ascii=False, indent=2, default=str) + "\n",
+                encoding="utf-8",
+            )
         return summary
     finally:
         delete(spark, join_uri(output_uri, "_spark_compatible_input"))

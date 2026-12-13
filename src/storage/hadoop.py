@@ -6,11 +6,13 @@ import json
 import os
 import shutil
 import tempfile
+import uuid
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
 TABLE_NAMES = ("hub", "parcel", "tracking")
+LOCAL_MIRROR_MARKER = ".project16_local_hdfs_mirror.json"
 
 
 def as_uri(value: str | Path) -> str:
@@ -139,4 +141,81 @@ def write_local_to_hdfs(spark, local_file: Path, remote_file: str | Path) -> Non
         safe_local = Path(temporary) / local_file.name
         shutil.copy2(local_file, safe_local)
         fs.copyFromLocalFile(False, True, _jpath(spark, safe_local), remote)
+
+
+def default_local_output_dir(component: str, remote_output_dir: str | Path) -> Path:
+    """Choose a local results path named after the scale in the HDFS output URI."""
+    remote_path = urlparse(str(remote_output_dir)).path.rstrip("/")
+    scale = remote_path.rsplit("/", 1)[-1] or "default"
+    return Path("results") / component / scale
+
+
+def mirror_hdfs_tree_to_local(
+    spark,
+    remote_dir: str | Path,
+    local_dir: str | Path,
+    *,
+    include: list[str] | tuple[str, ...] | None = None,
+) -> Path:
+    """Copy an HDFS result tree to a managed local folder, replacing prior mirrors safely."""
+    source_fs, source_path = _fs(spark, remote_dir)
+    if not source_fs.exists(source_path):
+        raise FileNotFoundError(f"Không tìm thấy output HDFS để mirror: {as_uri(remote_dir)}")
+    if not source_fs.getFileStatus(source_path).isDirectory():
+        raise NotADirectoryError(f"Output HDFS phải là thư mục: {as_uri(remote_dir)}")
+
+    destination = Path(local_dir).expanduser().resolve()
+    if destination == Path(destination.anchor):
+        raise ValueError("Không thể dùng thư mục gốc ổ đĩa làm local output.")
+    marker = destination / LOCAL_MIRROR_MARKER
+    if destination.exists() and not marker.is_file():
+        raise ValueError(
+            f"Local output đã tồn tại nhưng không phải thư mục mirror do PROJECT 16 quản lý: {destination}"
+        )
+    destination.parent.mkdir(parents=True, exist_ok=True)
+
+    with tempfile.TemporaryDirectory(prefix="p16-hdfs-local-") as temporary:
+        staged = Path(temporary) / "output"
+        staged.mkdir()
+
+        def copy_directory(remote_path, local_path: Path, allowed: set[str] | None = None) -> None:
+            statuses = list(source_fs.listStatus(remote_path))
+            if allowed is not None:
+                statuses = [status for status in statuses if status.getPath().getName() in allowed]
+                found = {status.getPath().getName() for status in statuses}
+                missing = allowed - found
+                if missing:
+                    raise FileNotFoundError(
+                        f"Thiếu output trên HDFS {as_uri(remote_dir)}: {', '.join(sorted(missing))}"
+                    )
+            for status in statuses:
+                name = status.getPath().getName()
+                local_path_item = local_path / name
+                if status.isDirectory():
+                    local_path_item.mkdir(parents=True, exist_ok=True)
+                    copy_directory(status.getPath(), local_path_item)
+                else:
+                    source_fs.copyToLocalFile(
+                        False, status.getPath(), _jpath(spark, local_path_item)
+                    )
+
+        copy_directory(source_path, staged, set(include) if include is not None else None)
+        (staged / LOCAL_MIRROR_MARKER).write_text(
+            json.dumps({"source": as_uri(remote_dir)}, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
+
+        backup = None
+        if destination.exists():
+            backup = destination.with_name(f".{destination.name}.backup-{uuid.uuid4().hex}")
+            os.replace(destination, backup)
+        try:
+            shutil.move(str(staged), str(destination))
+        except Exception:
+            if backup is not None and backup.exists() and not destination.exists():
+                os.replace(backup, destination)
+            raise
+        if backup is not None:
+            shutil.rmtree(backup, ignore_errors=True)
+    return destination
 

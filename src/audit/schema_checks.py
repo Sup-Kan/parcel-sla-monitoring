@@ -1,11 +1,12 @@
 from __future__ import annotations
 
+import json
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 from .common import (
-    REQUIRED_COLUMNS, TARGET_COUNTS, REFERENCE_DOMAINS,
+    REQUIRED_COLUMNS, SCALE_TARGET_COUNTS, TARGET_COUNTS, REFERENCE_DOMAINS,
     copy_csv, fetch_scalar, sql_literal, write_json,
 )
 
@@ -88,6 +89,39 @@ def create_views(con: Any, paths: dict[str, Path]) -> None:
 
 def table_count(con: Any, table: str) -> int:
     return int(fetch_scalar(con, f"SELECT COUNT(*) FROM {table}") or 0)
+
+
+def identify_scale(data_dir: Path, counts: dict[str, int]) -> str:
+    """Read the generator scale from its manifest, or infer exact standard counts."""
+    manifest_path = data_dir / "generation_manifest.json"
+    if manifest_path.is_file():
+        try:
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            scale = str(manifest.get("scale", "")).upper()
+            if scale in SCALE_TARGET_COUNTS:
+                return scale
+        except (OSError, json.JSONDecodeError):
+            pass
+    for scale, target in SCALE_TARGET_COUNTS.items():
+        if counts == target:
+            return scale
+    return "CUSTOM"
+
+
+def compare_counts(counts: dict[str, int], targets: dict[str, int]) -> dict[str, dict[str, Any]]:
+    return {
+        table: {
+            "target": targets[table],
+            "actual": counts[table],
+            "delta": counts[table] - targets[table],
+            "status": (
+                "MATCH" if counts[table] == targets[table]
+                else "BELOW_TARGET" if counts[table] < targets[table]
+                else "ABOVE_TARGET"
+            ),
+        }
+        for table in counts
+    }
 
 
 
@@ -217,19 +251,10 @@ def run_schema_checks(
     create_views(con, paths)
     counts = {table: table_count(con, table) for table in REQUIRED_COLUMNS}
 
-    scale = {
-        table: {
-            "target": TARGET_COUNTS[table],
-            "actual": counts[table],
-            "delta": counts[table] - TARGET_COUNTS[table],
-            "status": (
-                "MATCH" if counts[table] == TARGET_COUNTS[table]
-                else "BELOW_TARGET" if counts[table] < TARGET_COUNTS[table]
-                else "ABOVE_TARGET"
-            ),
-        }
-        for table in counts
-    }
+    scale_name = identify_scale(data_dir, counts)
+    scale_targets = SCALE_TARGET_COUNTS.get(scale_name, TARGET_COUNTS)
+    scale = compare_counts(counts, scale_targets)
+    scale_l = compare_counts(counts, TARGET_COUNTS)
 
     # Null checks cho tat ca cot bat buoc.
     nulls: dict[str, Any] = {}
@@ -395,6 +420,8 @@ def run_schema_checks(
         "schema": schema,
         "counts": counts,
         "scale": scale,
+        "scale_name": scale_name,
+        "scale_L": scale_l,
         "nulls": nulls,
         "duplicates": duplicates,
         "duplicate_denominators": duplicate_denominators,

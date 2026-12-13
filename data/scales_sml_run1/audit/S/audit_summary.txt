@@ -1,0 +1,58 @@
+AUDIT DATASET - logistics_sim_scale_S
+Generated: 2026-12-13T22:07:15.310730+07:00
+Data directory: C:\Users\Admin\OneDrive\Documents\ChatGPT\Phân tích vận chuyển và giao hàng\parcel-sla-monitoring\data\scales_sml_20261213_220707\S
+
+1. SCALE S
+- hub: 100 / 100 (MATCH, delta +0)
+- parcel: 60,000 / 60,000 (MATCH, delta +0)
+- tracking: 500,000 / 500,000 (MATCH, delta +0)
+
+2. NULLS
+- hub: hub_id=0, region=0, capacity_per_hour=0
+- parcel: parcel_id=0, created_time=0, promised_time=0, origin_hub=0, dest_hub=0, service_type=0, weight_kg=0
+- tracking: event_id=0, parcel_id=0, hub_id=0, event_time=0, ingest_time=0, status=0
+
+3. DUPLICATES
+- hub.hub_id: groups=0, excess_rows=0
+- parcel.parcel_id: groups=0, excess_rows=0
+- tracking.event_id: groups=0, excess_rows=0
+- tracking.natural_key: groups=5,000, excess_rows=5,000
+
+4. FOREIGN KEYS - INVALID ROWS
+- parcel.origin_hub -> hub.hub_id: 0
+- parcel.dest_hub -> hub.hub_id: 0
+- tracking.parcel_id -> parcel.parcel_id: 0
+- tracking.hub_id -> hub.hub_id: 0
+
+5. TIME AND EVENT COUNTS
+- Late events (> 5.0 minutes): 10,000
+- ingest_time < event_time: 0
+- event_time < parcel.created_time: 0
+- Events per parcel: 0=0; <5 (including 0)=0; 5-10=59,756; >10=244
+- High-event detail: C:\Users\Admin\OneDrive\Documents\ChatGPT\Phân tích vận chuyển và giao hàng\parcel-sla-monitoring\data\scales_sml_20261213_220707\audit\S\high_event_parcels_events.csv
+- Late-event detail: C:\Users\Admin\OneDrive\Documents\ChatGPT\Phân tích vận chuyển và giao hàng\parcel-sla-monitoring\data\scales_sml_20261213_220707\audit\S\late_tracking_events.csv
+- SLA detail: C:\Users\Admin\OneDrive\Documents\ChatGPT\Phân tích vận chuyển và giao hàng\parcel-sla-monitoring\data\scales_sml_20261213_220707\audit\S\delivered_sla_detail.csv
+
+6. TRANSITIONS
+- Violations: 2,175
+
+7. SLA
+- Final DELIVERED: 54,011
+- Evaluable: 54,011
+- Not evaluable: 0
+- Late: 4,321
+- Late rate: 8.0002%
+
+8. DOMAIN REVIEW
+- hub.region: ENFORCED_CONFIG; observed=['CENTRAL', 'HIGHLAND', 'MEKONG', 'NORTH', 'SOUTH']; unrecognized=[]
+- parcel.service_type: ENFORCED_CONFIG; observed=['ECONOMY', 'EXPRESS', 'STANDARD']; unrecognized=[]
+- tracking.status: ENFORCED_CONFIG; observed=['CREATED', 'DELIVERED', 'FAILED', 'IN_TRANSIT', 'OUT_FOR_DELIVERY', 'PICKED', 'RETURNED']; unrecognized=[]
+
+9. LIMITATIONS
+- Cac danh muc region/service_type/status trong tu dien la gia tri quan sat; can allowlist trong config de bien thanh rang buoc nghiep vu.
+- Duplicate theo event_id va natural key la hai dinh nghia khac nhau va co the chong lap; khong cong chung de tao mot tong duplicate.
+- Timestamp duoc audit theo instant co timezone; chuyen sang Asia/Ho_Chi_Minh khi hien thi theo quy uoc du an.
+- DuckDB TIMESTAMP WITH TIME ZONE co do phan giai microsecond; neu event_time thuc su khac nhau chi o muc nanosecond, thu tu co the mat do phan giai nay.
+- Transition va final state bo qua tracking rows co event_time NULL; cac dong nay van nam trong null report va event-count report.
+- Event-count buckets dem theo parcel_id duy nhat, khong NULL; cac parcel row co parcel_id NULL duoc loai khoi buckets.
+- SLA loai parcel_id NULL va cac parcel_id bi trung de tranh nhan ban ket qua hoac chon promised_time khong duy nhat.

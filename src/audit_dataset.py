@@ -100,7 +100,10 @@ def run_audit(
             "engine": f"DuckDB {duckdb.__version__}",
             "input_files": {key: str(value) for key, value in paths.items()},
             "schema": schema,
-            "scale_L": scale,
+            "scale_name": schema_results["scale_name"],
+            "scale": scale,
+            # Legacy field retained for callers that need the L comparison.
+            "scale_L": schema_results["scale_L"],
             "row_counts": counts,
             "nulls": nulls,
             "duplicates": {
@@ -180,7 +183,7 @@ def run_audit(
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Audit hub.parquet, parcel.parquet va tracking.parquet cho scale L."
+        description="Audit hub.parquet, parcel.parquet va tracking.parquet cho scale S/M/L."
     )
     parser.add_argument(
         "--data-dir",
@@ -241,7 +244,8 @@ def main() -> int:
 
     print(f"Audit hoan tat. Bao cao: {output_dir / 'audit_summary.txt'}")
     print(f"JSON: {output_dir / 'audit_report.json'}")
-    for table, result in report["scale_L"].items():
+    print(f"Scale: {report['scale_name']}")
+    for table, result in report["scale"].items():
         print(f"{table}: {result['actual']:,}/{result['target']:,} - {result['status']}")
     if not report["transitions"]["configured"]:
         print("Luu y: chua kiem tra transition vi config chua co allowed_transitions.")

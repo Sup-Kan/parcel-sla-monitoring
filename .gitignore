@@ -32,6 +32,7 @@ REPORT_OUTLINE.md
 /audit_output_generated/
 /clean_output/
 /parcel_status_output/
+/results/
 
 # Local presentation/report drafts and render previews
 /.build_pptx/

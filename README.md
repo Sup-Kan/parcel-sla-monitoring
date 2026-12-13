@@ -62,14 +62,58 @@ Spark Master UI: <http://localhost:8080>. Worker UI: `http://localhost:8081` và
 
 ## Sinh và xử lý dữ liệu batch
 
-Generator hỗ trợ S = 500.000 event / 60.000 kiện; M = 2.500.000 / 300.000; L = 5.000.000 / 600.000. Đặc tả riêng của dự án đặt mục tiêu L; S/M là mức tùy chọn để thử quy mô nhỏ hơn. Generator ghi theo batch, lưu manifest/checksum và tách ground truth khỏi feature tables.
+Yêu cầu kỹ thuật chung đặt ba mức S/M/L tương ứng 10%/50%/100% số tracking events mục tiêu. PROJECT 16 lấy L làm quy mô mục tiêu riêng; để đối chiếu đầy đủ yêu cầu chung, cần sinh và đánh giá cả ba mức. Generator hỗ trợ S = 500.000 event / 60.000 kiện; M = 2.500.000 / 300.000; L = 5.000.000 / 600.000. Generator ghi theo batch, lưu manifest/checksum và tách ground truth khỏi feature tables.
+
+Để sinh S/M/L và audit từng bộ vào một thư mục mới có timestamp, chạy tại repository root:
 
 ```powershell
-python -X utf8 src\generate_logistics_data.py --scale L --out-dir data\L
-python -X utf8 src\upload_raw_to_hdfs.py --input data\L --hdfs hdfs://localhost:9000/project16/raw/L
+.\infra\windows\run-scales.ps1
 ```
 
-Có thể lặp lại lệnh generator/uploader cho S hoặc M nếu cần so sánh quy mô. Uploader đưa ba bảng Parquet, manifest và ground truth lên HDFS. F01 đọc Raw từ HDFS; timestamp Parquet được tải tạm về local để chuẩn hóa về microsecond, đẩy lại HDFS cho Spark rồi xóa stage tạm.
+Mặc định script dùng .venv\Scripts\python.exe nếu có, nếu không thì gọi python. Nó tạo data\scales_sml_<timestamp>\S, M, L; lưu audit bên dưới thư mục đó và không ghi đè bộ hiện có trong data\L. Có thể chọn thư mục rỗng cụ thể:
+
+```powershell
+.\infra\windows\run-scales.ps1 -OutputRoot data\scales_sml_run1
+```
+
+OutputRoot phải là đường dẫn tương đối bên trong repository và chưa chứa file. Mỗi mức có manifest riêng, ghi seed, số dòng và checksum.
+
+Uploader đưa ba bảng Parquet, manifest và ground truth lên HDFS. Ví dụ upload S, M, L vào các đường dẫn tương ứng:
+
+```powershell
+foreach ($scale in @("S", "M", "L")) {
+    python -X utf8 src\upload_raw_to_hdfs.py --input "data\scales_sml_run1\$scale" --hdfs "hdfs://localhost:9000/project16/raw/$scale"
+}
+```
+
+Nếu đường dẫn không đúng:
+
+```powershell
+$root = "data\scales_sml_xxx"
+
+foreach ($scale in @("S", "M", "L")) {
+    $inputDir = Join-Path $root $scale
+    if (-not (Test-Path (Join-Path $inputDir "hub.parquet"))) {
+        throw "Không tìm thấy hub.parquet trong $inputDir"
+    }
+
+    python -X utf8 src\upload_raw_to_hdfs.py `
+      --input $inputDir `
+      --hdfs "hdfs://localhost:9000/project16/raw/$scale"
+
+    if ($LASTEXITCODE -ne 0) {
+        throw "Upload thất bại ở scale $scale"
+    }
+}
+```
+
+Kiểm tra:
+
+```powershell
+hdfs dfs -ls /project16/raw/S
+```
+
+F01 đọc Raw từ HDFS; timestamp Parquet được tải tạm về local để chuẩn hóa về microsecond, đẩy lại HDFS cho Spark rồi xóa stage tạm. Tiếp tục chạy F01–F04 riêng cho từng scale bằng cách thay scale trong đường dẫn Raw/Clean/Serving.
 
 ```powershell
 python -X utf8 src\clean_logistics_data.py `
@@ -94,9 +138,11 @@ python -X utf8 -m hub_dwell.cli `
   --as-of 2026-12-12T00:00:00Z
 ```
 
+F01–F04 tiếp tục ghi bảng chính lên HDFS và mặc định mirror kết quả về local trong `results/F01/L`, `results/F02/L`, `results/F03/L`, `results/F04/L`. Có thể đổi bằng `--local-output-dir`, ví dụ `--local-output-dir results/F01/S` khi chạy scale S. Các thư mục local do dự án quản lý sẽ được thay bằng bản mới ở lần chạy sau; thư mục đã tồn tại nhưng không có marker quản lý sẽ không bị ghi đè.
+
 F01 giữ các hàng chuyển trạng thái không hợp lệ với một dấu và xuất chúng riêng; F02 tính trạng thái tại thời điểm `as_of`; F03 tính tỷ lệ đúng hạn và thời gian dẫn trung vị/p95 chính xác; F04 đo thời gian lưu lại đến sự kiện tiếp theo và loại trừ thời gian lưu lại còn mở khỏi p95.
 
-## Kafka and Structured Streaming
+## Kafka và Structured Streaming
 
 Kafka sử dụng một broker KRaft giới hạn ở 768 MiB. Docker Desktop phải đang chạy. Lần chạy Spark Kafka đầu tiên cần Maven để tải connector cho PySpark 3.5.3.
 
@@ -106,7 +152,7 @@ docker compose -f infra\kafka.compose.yml up -d
 python -X utf8 src\produce_kafka.py --input data\L\tracking.parquet --topic tracking-events --rate 200
 ```
 
-In another terminal:
+Trong một terminal khác:
 
 ```powershell
 . .\infra\windows\set-env.ps1
@@ -137,12 +183,14 @@ python -m streamlit run src\dashboard.py -- `
   --late hdfs://localhost:9000/project16/serving/L/late_parcels `
   --kpi hdfs://localhost:9000/project16/serving/L/delivery_kpi/parcel_status `
   --hub-stats hdfs://localhost:9000/project16/serving/L/hub_dwell/event_asof_20261212T000000/hub_stats `
-  --hub hdfs://localhost:9000/project16/raw/L/hub.parquet
+  --hub hdfs://localhost:9000/project16/raw/L/hub.parquet `
+  --local-output-dir results/F05/L
 ```
 
 Dashboard có bộ lọc ngày giao, vùng đích và dịch vụ; hiển thị tổng backlog mở ở hub,
 thời điểm tracking mới nhất, KPI theo bộ lọc, danh sách kiện trễ và các hub có p95 dwell cao.
 Danh sách kiện trễ được lọc theo vùng và dịch vụ; bảng KPI áp dụng cả ba bộ lọc.
+Mỗi lần dashboard làm mới, snapshot local được cập nhật tại thư mục chỉ định: `dashboard_snapshot.json`, `late_parcels.csv`, `delivery_kpi.csv` và `hub_stats.csv`.
 
 ## Audit và kiểm thử
 
@@ -155,12 +203,16 @@ Audit DuckDB kiểm tra Parquet local trước khi upload; luồng Spark vận h
 
 ## Benchmark batch
 
-Benchmark chạy cùng truy vấn join tracking/parcel/hub và nhóm KPI với baseline, broadcast hub, AQE và shuffle 16 partitions. Đặc tả riêng yêu cầu quy mô L; có thể thêm S/M để so sánh quy mô. Ví dụ dưới đây chạy ba lần mỗi cấu hình để median ổn định hơn; số lần lặp này là lựa chọn đo lường, không phải yêu cầu trong đặc tả riêng. Script ghi thời gian khởi tạo riêng, median, records/s, kích thước/file/partition và checksum đối chiếu kết quả.
+Yêu cầu kỹ thuật chung yêu cầu chạy cùng truy vấn ở S/M/L, tối thiểu ba lần mỗi cấu hình, ghi median runtime, records/s, dung lượng, số partition, cấu hình máy và so sánh trước/sau một tối ưu bằng cùng dữ liệu, kết quả và checksum. Script chạy baseline, broadcast hub, AQE và shuffle 16 partitions; ghi riêng thời gian khởi tạo.
 
 ```powershell
-python -X utf8 -m generation.cli --scale L --out-dir data\L
-python -X utf8 src\benchmark_batch.py --data-root data --out benchmark_out --sizes L --reps 3
+.\infra\windows\run-scales.ps1 -OutputRoot data\scales_sml_run1 -Benchmark
 ```
 
-Benchmark hiện chạy trên Parquet local; để dùng làm minh chứng hiệu năng kho triển khai, cần chạy cùng phép đo trên
-HDFS và ghi riêng cấu hình máy/cụm. Không suy diễn từ kết quả một máy thành khả năng mở rộng nhiều node.
+Tùy chọn -Benchmark sinh dữ liệu, audit rồi chạy benchmark ít nhất ba lần mỗi cấu hình. Nếu S/M/L đã có và chỉ cần benchmark mà không sinh lại, chạy .\infra\windows\run-scales.ps1 -OutputRoot data\scales_sml_run1 -BenchmarkOnly.
+
+```powershell
+python -X utf8 src\benchmark_batch.py --data-root data\scales_sml_run1 --out data\scales_sml_run1\benchmark_out --sizes S M L --reps 3
+```
+
+Benchmark hiện chạy trên Parquet local; để làm minh chứng hiệu năng HDFS, cần đo lại cùng phép thử trên HDFS và ghi cấu hình máy/cụm. Không suy diễn từ kết quả một máy thành khả năng mở rộng nhiều node.

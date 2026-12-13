@@ -8,7 +8,7 @@ from pyspark.sql import Window
 from pyspark.sql import functions as F
 
 from parcel_status.pipeline import parse_as_of
-from storage.hadoop import join_uri, write_json
+from storage.hadoop import default_local_output_dir, join_uri, mirror_hdfs_tree_to_local, write_json
 from storage.spark import create_spark
 
 
@@ -39,10 +39,12 @@ def main() -> int:
     parser.add_argument("--tracking", required=True, help="F01 clean/tracking Parquet on HDFS")
     parser.add_argument("--hub", required=True, help="Raw hub.parquet path on HDFS")
     parser.add_argument("--output", default="hdfs://localhost:9000/project16/serving/L")
+    parser.add_argument("--local-output-dir", default=None, help="Thư mục local nhận dwell/stats; mặc định results/F04/<scale>.")
     parser.add_argument("--as-of", required=True, help="ISO-8601 timestamp with timezone")
     parser.add_argument("--min-samples", type=int, default=30)
     parser.add_argument("--top", type=int, default=10)
     args = parser.parse_args()
+    local_output_dir = args.local_output_dir or default_local_output_dir("F04", args.output)
     if args.min_samples < 1 or args.top < 1:
         parser.error("min-samples and top must be >= 1")
     cutoff = parse_as_of(args.as_of).astimezone(timezone.utc)
@@ -80,6 +82,14 @@ def main() -> int:
                   "min_samples": args.min_samples, "hubs_in_stats": saved.count(),
                   "spark_master": spark.sparkContext.master}
         write_json(spark, join_uri(args.output, "hub_dwell", f"event_asof_{label}.json"), report)
+        local_path = mirror_hdfs_tree_to_local(
+            spark, join_uri(args.output, "hub_dwell"), local_output_dir
+        )
+        report["local_output_dir"] = str(local_path)
+        (local_path / f"event_asof_{label}.json").write_text(
+            json.dumps(report, ensure_ascii=False, indent=2, default=str) + "\n",
+            encoding="utf-8",
+        )
         print(json.dumps(report, ensure_ascii=False, indent=2, default=str))
         return 0 if negative == 0 else 1
     finally:

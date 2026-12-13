@@ -10,7 +10,7 @@ from typing import Any
 from pyspark.sql import Window
 from pyspark.sql import functions as F
 
-from storage.hadoop import delete, join_uri, list_names, mkdirs, paths_overlap, write_json, write_text
+from storage.hadoop import delete, join_uri, list_names, mkdirs, mirror_hdfs_tree_to_local, paths_overlap, write_json, write_text
 from storage.spark import create_spark
 
 
@@ -97,6 +97,7 @@ def run_f02(
     output_dir: str | Path,
     as_of_value: str,
     app_name: str = "PROJECT_16_F02_Parcel_Status",
+    local_output_dir: str | Path | None = None,
 ) -> dict[str, Any]:
     """Read F01 Clean Parquet and write F02 parcel-level Parquet reports."""
     f01_output_dir = str(f01_output_dir).rstrip("/")
@@ -164,6 +165,18 @@ def run_f02(
             },
         }
         write_json(spark, join_uri(output_dir, "parcel_status_summary.json"), summary)
+        if local_output_dir is not None:
+            local_path = mirror_hdfs_tree_to_local(
+                spark,
+                output_dir,
+                local_output_dir,
+                include=["parcel_status", "late_parcels", "failed_parcels", "returned_parcels", "parcel_status_summary.json"],
+            )
+            summary["local_output_dir"] = str(local_path)
+            (local_path / "parcel_status_summary.json").write_text(
+                json.dumps(summary, ensure_ascii=False, indent=2, default=str) + "\n",
+                encoding="utf-8",
+            )
         return summary
     finally:
         spark.stop()

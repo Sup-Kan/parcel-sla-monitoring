@@ -11,12 +11,14 @@ PROJECT_DIR = SCRIPT_DIR.parent.parent
 DEFAULT_DATA_DIR = PROJECT_DIR / "data"
 DEFAULT_OUTPUT_DIR = PROJECT_DIR / "audit_output"
 
-# Muc quy mo L theo yeu cau cua bai toan.
-TARGET_COUNTS = {
-    "hub": 100,
-    "parcel": 600_000,
-    "tracking": 5_000_000,
+# Quy mo generator: S/M/L tuong ung 10%/50%/100% tracking events muc tieu.
+SCALE_TARGET_COUNTS = {
+    "S": {"hub": 100, "parcel": 60_000, "tracking": 500_000},
+    "M": {"hub": 100, "parcel": 300_000, "tracking": 2_500_000},
+    "L": {"hub": 100, "parcel": 600_000, "tracking": 5_000_000},
 }
+# Tuong thich voi cac caller cu dang import TARGET_COUNTS (quy mo L).
+TARGET_COUNTS = SCALE_TARGET_COUNTS["L"]
 
 # Cot va kieu du lieu mong doi theo DATA_DICTIONARY.md.
 REQUIRED_COLUMNS: dict[str, dict[str, str]] = {

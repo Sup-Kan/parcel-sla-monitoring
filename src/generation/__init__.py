@@ -1,6 +1,10 @@
 """Project 16 synthetic logistics data generator."""
 
-from .cli import main
+def main() -> None:
+    """Run the generator CLI lazily, so ``python -m generation.cli`` is warning-free."""
+    from .cli import main as cli_main
+
+    cli_main()
 from .congestion import simulate_hub_congestion
 from .hubs import generate_hubs
 from .parcels import generate_parcels

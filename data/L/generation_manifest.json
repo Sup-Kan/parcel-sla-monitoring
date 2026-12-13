@@ -1,0 +1,82 @@
+{
+  "project": "PROJECT_16",
+  "scale": "L",
+  "generated_at": "2026-12-13T12:38:30.189171+07:00",
+  "seed": 42,
+  "counts": {
+    "hub": 100,
+    "parcel": 600000,
+    "tracking": 5000000
+  },
+  "generation_rules": {
+    "start_time": "2026-11-10T00:00:00+07:00",
+    "end_time_exclusive": "2026-12-10T00:00:00+07:00",
+    "date_range_days": 30,
+    "sla_late_rate_on_delivered": 0.08,
+    "duplicate_natural_key_rate_on_tracking_rows": 0.01,
+    "late_event_rate_on_tracking_rows_over_5_minutes": 0.02,
+    "invalid_transition_pair_rate_after_natural_key_dedup": 0.005,
+    "allowed_transitions": {
+      "CREATED": [
+        "PICKED"
+      ],
+      "PICKED": [
+        "IN_TRANSIT"
+      ],
+      "IN_TRANSIT": [
+        "IN_TRANSIT",
+        "OUT_FOR_DELIVERY"
+      ],
+      "OUT_FOR_DELIVERY": [
+        "DELIVERED",
+        "FAILED"
+      ],
+      "DELIVERED": [],
+      "FAILED": [
+        "RETURNED"
+      ],
+      "RETURNED": []
+    },
+    "timestamps": "Stored as UTC-aware timestamps; convert to Asia/Ho_Chi_Minh for display.",
+    "generation_mode": "Two-pass batched generation; global hub/hour congestion; exact global anomaly quotas.",
+    "batch_size_parcels": 25000
+  },
+  "ground_truth_file": "ground_truth.csv",
+  "ground_truth_encoding": "Sparse event labels: omitted event_ids have all injected-label flags false.",
+  "stats": {
+    "total_events": 5000000,
+    "base_events": 4950000,
+    "duplicate_events": 50000,
+    "late_ingest_events": 100000,
+    "invalid_transition_events": 21750,
+    "invalid_transition_rate_denominator_after_dedup": 4350000,
+    "late_sla_parcels": 43197,
+    "delivered_parcels": 539959,
+    "failed_parcels": 29869,
+    "failed_attempt_parcels": 60041,
+    "returned_after_failed_parcels": 30172,
+    "returned_parcels": 30172,
+    "max_congestion_delay_sec": 425286,
+    "congested_events_count": 668435,
+    "generation_passes": 2,
+    "batch_size_parcels": 25000
+  },
+  "files": {
+    "hub.parquet": {
+      "bytes": 2776,
+      "sha256": "74eeb5c2a8c473a6fef3ae6d6344f7e5bb1c5a7f54f165a6d4656b8e0bf6b7f2"
+    },
+    "parcel.parquet": {
+      "bytes": 8549915,
+      "sha256": "1b7947f0b0fd11f85c9058838a3260799c3bcc3d20c1494401fe3159b4e5ecdc"
+    },
+    "tracking.parquet": {
+      "bytes": 57267263,
+      "sha256": "b4863b4cb176144ac4b3273770d1b310cee87ba5de3175a8287d75e6fa2c164c"
+    },
+    "ground_truth.csv": {
+      "bytes": 31966473,
+      "sha256": "64d33a440592e20609dfc2e7bb35531d84ebb52c5fac9d8f97a0d3a167659f95"
+    }
+  }
+}

@@ -25,6 +25,7 @@ htmlcov/
 /data/**/*.csv
 !/data/sample/**/*.parquet
 !/data/sample/**/*.csv
+REPORT_OUTLINE.md
 
 # Generated audit reports and detailed CSV exports
 /audit_output/
@@ -32,11 +33,17 @@ htmlcov/
 /clean_output/
 /parcel_status_output/
 
+# Local presentation/report drafts and render previews
+/.build_pptx/
+/reports/*.png
+/reports/PROJECT_16_implementation_report.pdf
+
 # Spark/Hadoop local runtime artifacts
 /spark-warehouse/
 /metastore_db/
 /derby.log
 /checkpoints/
+/runtime/
 
 # Logs, build output, and operating-system files
 *.log

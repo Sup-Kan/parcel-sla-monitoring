@@ -18,6 +18,8 @@ from .parcels import generate_parcels
 from .rules import ALLOWED_TRANSITIONS
 from .tracking import generate_tracking_events
 
+SCALE_COUNTS = {"S": (60_000, 500_000), "M": (300_000, 2_500_000), "L": (600_000, 5_000_000)}
+
 
 def _allocate_exact(total: int, weights: np.ndarray) -> np.ndarray:
     """Allocate an integer total proportionally, with no lost remainder."""
@@ -45,6 +47,9 @@ def _sha256(path: Path) -> str:
 
 
 def _run(args: argparse.Namespace) -> None:
+    scale_parcels, scale_events = SCALE_COUNTS[args.scale]
+    args.parcels = args.parcels if args.parcels is not None else scale_parcels
+    args.events = args.events if args.events is not None else scale_events
     for count_name in ("parcels", "events", "hubs", "days", "batch_size", "row_group_size"):
         if getattr(args, count_name) < 1:
             raise ValueError(f"--{count_name.replace('_', '-')} must be >= 1")
@@ -239,6 +244,7 @@ def _run(args: argparse.Namespace) -> None:
 
     manifest = {
         "project": "PROJECT_16",
+        "scale": args.scale,
         "generated_at": datetime.now().astimezone().isoformat(),
         "seed": args.seed,
         "counts": {"hub": args.hubs, "parcel": args.parcels, "tracking": args.events},
@@ -273,8 +279,9 @@ def _run(args: argparse.Namespace) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Simulate logistics tracking data in bounded batches")
-    parser.add_argument("--parcels", type=int, default=600_000)
-    parser.add_argument("--events", type=int, default=5_000_000)
+    parser.add_argument("--scale", choices=["S", "M", "L"], default="L", help="S/M/L = 10%%/50%%/100%%")
+    parser.add_argument("--parcels", type=int, default=None, help="Override the parcel count implied by --scale")
+    parser.add_argument("--events", type=int, default=None, help="Override the event count implied by --scale")
     parser.add_argument("--hubs", type=int, default=100)
     parser.add_argument("--days", type=int, default=30)
     parser.add_argument("--start-time", default="2026-11-10T00:00:00+07:00")
@@ -293,3 +300,6 @@ def main() -> None:
         _run(args)
     except ValueError as error:
         parser.error(str(error))
+
+if __name__ == "__main__":
+    main()

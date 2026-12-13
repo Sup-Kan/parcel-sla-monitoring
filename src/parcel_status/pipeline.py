@@ -3,13 +3,15 @@
 from __future__ import annotations
 
 import json
-import shutil
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from pyspark.sql import SparkSession, Window
+from pyspark.sql import Window
 from pyspark.sql import functions as F
+
+from storage.hadoop import delete, join_uri, list_names, mkdirs, paths_overlap, write_json, write_text
+from storage.spark import create_spark
 
 
 PARCEL_COLUMNS = {
@@ -43,102 +45,94 @@ def _validate_columns(frame, required: set[str], label: str) -> None:
         raise ValueError(f"Schema {label} thiếu cột: {', '.join(missing)}")
 
 
+def compute_states(parcels, events, as_of: datetime):
+    """Calculate parcel status and SLA state from eligible event-time records."""
+    as_of_utc = as_of.astimezone(timezone.utc)
+    cutoff_epoch_us = int(as_of_utc.timestamp() * 1_000_000)
+    cutoff = F.expr(f"timestamp_micros({cutoff_epoch_us})")
+    eligible = events.filter(F.col("event_time").cast("long") <= F.lit(cutoff_epoch_us // 1_000_000))
+    order = Window.partitionBy("parcel_id").orderBy(
+        F.col("event_time").desc_nulls_last(), F.col("event_id").desc_nulls_last()
+    )
+    latest = (
+        eligible.withColumn("_rank", F.row_number().over(order))
+        .filter(F.col("_rank") == 1)
+        .select(
+            "parcel_id",
+            F.col("status").alias("final_status"),
+            F.col("event_time").alias("final_event_time"),
+            F.col("event_id").alias("final_event_id"),
+            F.col("is_transition_valid").alias("final_transition_valid"),
+        )
+    )
+    delivered_times = (
+        eligible.filter(F.col("status") == "DELIVERED")
+        .groupBy("parcel_id")
+        .agg(F.min("event_time").alias("delivered_time"))
+    )
+    return (
+        parcels.join(latest, "parcel_id", "left")
+        .join(delivered_times, "parcel_id", "left")
+        .withColumn("final_status", F.coalesce(F.col("final_status"), F.lit("NO_EVENT")))
+        .withColumn("as_of", cutoff.cast("timestamp"))
+        .withColumn("is_terminal", F.col("final_status").isin(TERMINAL_STATUSES))
+        .withColumn(
+            "is_late",
+            F.coalesce(F.col("delivered_time") > F.col("promised_time"), F.lit(False))
+            | (~F.col("final_status").isin(TERMINAL_STATUSES) & (F.col("as_of") > F.col("promised_time"))),
+        )
+        .withColumn(
+            "late_reason",
+            F.when(F.col("delivered_time") > F.col("promised_time"), F.lit("DELIVERED_AFTER_PROMISE"))
+            .when(
+                ~F.col("final_status").isin(TERMINAL_STATUSES) & (F.col("as_of") > F.col("promised_time")),
+                F.lit("UNFINISHED_AFTER_PROMISE"),
+            ),
+        )
+    )
+
+
 def run_f02(
-    f01_output_dir: Path,
-    output_dir: Path,
+    f01_output_dir: str | Path,
+    output_dir: str | Path,
     as_of_value: str,
     app_name: str = "PROJECT_16_F02_Parcel_Status",
 ) -> dict[str, Any]:
     """Read F01 Clean Parquet and write F02 parcel-level Parquet reports."""
-    f01_output_dir = f01_output_dir.resolve()
-    output_dir = output_dir.resolve()
-    if output_dir == f01_output_dir or output_dir in f01_output_dir.parents or f01_output_dir in output_dir.parents:
+    f01_output_dir = str(f01_output_dir).rstrip("/")
+    output_dir = str(output_dir).rstrip("/")
+    if paths_overlap(f01_output_dir, output_dir):
         raise ValueError("Thư mục output F02 phải tách biệt với output F01.")
     as_of = parse_as_of(as_of_value)
-    parcel_path = f01_output_dir / "clean" / "parcel"
-    event_path = f01_output_dir / "clean" / "parcel_tracking_hub"
-    if not parcel_path.is_dir():
-        raise FileNotFoundError(f"Không tìm thấy Clean parcel: {parcel_path}")
-    if not event_path.is_dir():
-        raise FileNotFoundError(f"Không tìm thấy bảng join F01: {event_path}")
-
-    output_dir.mkdir(parents=True, exist_ok=True)
-    marker = output_dir / ".project16_parcel_status_output"
-    if any(output_dir.iterdir()) and not marker.is_file():
-        raise ValueError("Output F02 đã có dữ liệu và không được đánh dấu; hãy chọn thư mục output riêng/rỗng.")
-    marker.write_text("Managed output directory for PROJECT_16 F02.\n", encoding="utf-8")
+    parcel_path = join_uri(f01_output_dir, "clean", "parcel")
+    event_path = join_uri(f01_output_dir, "clean", "parcel_tracking_hub")
+    spark = create_spark(app_name)
+    marker = join_uri(output_dir, ".project16_parcel_status_output")
+    mkdirs(spark, output_dir)
+    names = list_names(spark, output_dir)
+    if names and ".project16_parcel_status_output" not in names:
+        spark.stop()
+        raise ValueError("Output F02 đã có dữ liệu và không được đánh dấu; hãy chọn output riêng/rỗng.")
+    write_text(spark, marker, "Managed output directory for PROJECT_16 F02.\n")
     for part in ("parcel_status", "late_parcels", "failed_parcels", "returned_parcels"):
-        target = output_dir / part
-        if target.exists():
-            shutil.rmtree(target)
-
-    spark = (
-        SparkSession.builder.appName(app_name)
-        .config("spark.sql.session.timeZone", "UTC")
-        .config("spark.sql.parquet.compression.codec", "gzip")
-        .getOrCreate()
-    )
-    spark.sparkContext.setLogLevel("WARN")
+        delete(spark, join_uri(output_dir, part))
     try:
-        parcels_all = spark.read.parquet(str(parcel_path))
-        events_all = spark.read.parquet(str(event_path))
+        parcels_all = spark.read.parquet(parcel_path)
+        events_all = spark.read.parquet(event_path)
         _validate_columns(parcels_all, PARCEL_COLUMNS, "clean/parcel")
         _validate_columns(events_all, EVENT_COLUMNS, "clean/parcel_tracking_hub")
         parcels = parcels_all.select(*sorted(PARCEL_COLUMNS))
         events = events_all.select(*sorted(EVENT_COLUMNS))
 
-        # F02 is an event-time snapshot. The business requirement defines state
-        # at as_of using event_time; ingest_time is retained in F01 for late-arrival analysis.
-        cutoff = F.lit(as_of.astimezone(timezone.utc).replace(tzinfo=None))
-        eligible = events.filter(F.col("event_time") <= cutoff)
-        order = Window.partitionBy("parcel_id").orderBy(
-            F.col("event_time").desc_nulls_last(), F.col("event_id").desc_nulls_last()
-        )
-        latest = (
-            eligible.withColumn("_rank", F.row_number().over(order))
-            .filter(F.col("_rank") == 1)
-            .select(
-                "parcel_id",
-                F.col("status").alias("final_status"),
-                F.col("event_time").alias("final_event_time"),
-                F.col("event_id").alias("final_event_id"),
-                F.col("is_transition_valid").alias("final_transition_valid"),
-            )
-        )
-        delivered_times = (
-            eligible.filter(F.col("status") == "DELIVERED")
-            .groupBy("parcel_id")
-            .agg(F.min("event_time").alias("delivered_time"))
-        )
-        states = parcels.join(latest, "parcel_id", "left").join(
-            delivered_times, "parcel_id", "left"
-        ).withColumn(
-            "final_status", F.coalesce(F.col("final_status"), F.lit("NO_EVENT"))
-        ).withColumn(
-            "as_of", cutoff.cast("timestamp")
-        ).withColumn(
-            "is_terminal", F.col("final_status").isin(TERMINAL_STATUSES)
-        ).withColumn(
-            "is_late",
-            F.coalesce(F.col("delivered_time") > F.col("promised_time"), F.lit(False))
-            | (~F.col("final_status").isin(TERMINAL_STATUSES) & (F.col("as_of") > F.col("promised_time"))),
-        ).withColumn(
-            "late_reason",
-            F.when(
-                F.col("delivered_time") > F.col("promised_time"),
-                F.lit("DELIVERED_AFTER_PROMISE"),
-            ).when(
-                ~F.col("final_status").isin(TERMINAL_STATUSES) & (F.col("as_of") > F.col("promised_time")),
-                F.lit("UNFINISHED_AFTER_PROMISE"),
-            ),
-        )
-        states.write.mode("overwrite").parquet(str(output_dir / "parcel_status"))
+        # F02 is an event-time snapshot; ingest_time remains available for late-arrival analysis.
+        states = compute_states(parcels, events, as_of)
+        states.write.mode("overwrite").parquet(join_uri(output_dir, "parcel_status"))
         late = states.filter(F.col("is_late"))
         failed = states.filter(F.col("final_status") == "FAILED")
         returned = states.filter(F.col("final_status") == "RETURNED")
-        late.write.mode("overwrite").parquet(str(output_dir / "late_parcels"))
-        failed.write.mode("overwrite").parquet(str(output_dir / "failed_parcels"))
-        returned.write.mode("overwrite").parquet(str(output_dir / "returned_parcels"))
+        late.write.mode("overwrite").parquet(join_uri(output_dir, "late_parcels"))
+        failed.write.mode("overwrite").parquet(join_uri(output_dir, "failed_parcels"))
+        returned.write.mode("overwrite").parquet(join_uri(output_dir, "returned_parcels"))
 
         total = states.count()
         status_counts = {
@@ -163,14 +157,13 @@ def run_f02(
             "returned_parcel_count": returned.count(),
             "no_event_parcel_count": status_counts.get("NO_EVENT", 0),
             "outputs": {
-                "parcel_status": str(output_dir / "parcel_status"),
-                "late_parcels": str(output_dir / "late_parcels"),
-                "failed_parcels": str(output_dir / "failed_parcels"),
-                "returned_parcels": str(output_dir / "returned_parcels"),
+                "parcel_status": join_uri(output_dir, "parcel_status"),
+                "late_parcels": join_uri(output_dir, "late_parcels"),
+                "failed_parcels": join_uri(output_dir, "failed_parcels"),
+                "returned_parcels": join_uri(output_dir, "returned_parcels"),
             },
         }
-        with (output_dir / "parcel_status_summary.json").open("w", encoding="utf-8") as file:
-            json.dump(summary, file, ensure_ascii=False, indent=2)
+        write_json(spark, join_uri(output_dir, "parcel_status_summary.json"), summary)
         return summary
     finally:
         spark.stop()

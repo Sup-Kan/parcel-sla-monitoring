@@ -46,11 +46,14 @@ def type_matches(data_type: Any, expected: str) -> bool:
     return False
 
 
-def read_table(spark: SparkSession, data_dir: Path, table: str) -> DataFrame:
-    path = data_dir / f"{table}.parquet"
-    if not path.is_file():
-        raise FileNotFoundError(f"Khong tim thay file dau vao: {path}")
-    frame = spark.read.parquet(str(path))
+def read_table(spark: SparkSession, data_dir: str | Path, table: str) -> DataFrame:
+    base = str(data_dir)
+    if "://" in base:
+        trimmed = base.rstrip("/\\")
+        path = f"{trimmed}/{table}.parquet"
+    else:
+        path = str(Path(base) / f"{table}.parquet")
+    frame = spark.read.parquet(path)
     actual = {field.name: field.dataType for field in frame.schema.fields}
     errors = []
     for name, expected in EXPECTED_TYPES[table].items():

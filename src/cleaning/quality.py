@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-from pathlib import Path
 from typing import Any
 
 from pyspark.sql import DataFrame, Window
 from pyspark.sql import functions as F
 
 from .schema import TABLE_COLUMNS
+from storage.hadoop import join_uri
 
 
 def reason_array(reasons: list[Any]) -> Any:
@@ -23,14 +23,14 @@ def with_reasons(frame: DataFrame, reasons: list[tuple[str, Any]]) -> DataFrame:
 
 
 def write_partitioned_result(
-    frame: DataFrame, output_dir: Path, table: str, disposition: str
+    frame: DataFrame, output_dir: str, table: str, disposition: str
 ) -> int:
     selected = frame.select(
         *TABLE_COLUMNS[table], F.col("_reason_codes").alias("reason_codes")
     ).withColumn("disposition", F.lit(disposition))
     count = selected.count()
     if count:
-        selected.write.mode("append").parquet(str(output_dir / "quarantine" / table))
+        selected.write.mode("append").parquet(join_uri(output_dir, "quarantine", table))
     return count
 
 
@@ -39,7 +39,7 @@ def clean_dimension(
     table: str,
     key: str,
     reasons: list[tuple[str, Any]],
-    output_dir: Path,
+    output_dir: str,
 ) -> tuple[DataFrame, dict[str, int]]:
     row_window = Window.partitionBy(key)
     staged = with_reasons(frame, reasons).withColumn(
@@ -66,7 +66,7 @@ def clean_dimension(
     error_rows = write_partitioned_result(error_rows_frame, output_dir, table, "ERROR")
     duplicate_rows = write_partitioned_result(duplicate_only, output_dir, table, "DUPLICATE")
     clean_count = good.count()
-    good.write.mode("overwrite").parquet(str(output_dir / "clean" / table))
+    good.write.mode("overwrite").parquet(join_uri(output_dir, "clean", table))
     input_rows = frame.count()
     return good, {
         "input_rows": input_rows, "valid_rows": clean_count,

@@ -17,8 +17,8 @@ def main() -> int:
     parser = argparse.ArgumentParser(
         description="F01: validate, deduplicate and prepare logistics Clean data with PySpark"
     )
-    parser.add_argument("--data-dir", type=Path, default=PROJECT_DIR / "data")
-    parser.add_argument("--output-dir", type=Path, default=PROJECT_DIR / "clean_output")
+    parser.add_argument("--data-dir", default="data", help="Thư mục local hoặc URI HDFS chứa hub/parcel/tracking.parquet.")
+    parser.add_argument("--output-dir", default="hdfs://localhost:9000/project16/clean/L")
     parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
     parser.add_argument("--app-name", default="PROJECT_16_F01_Clean")
     args = parser.parse_args()
@@ -30,5 +30,5 @@ def main() -> int:
     print(json.dumps(result["tables"], ensure_ascii=False, indent=2))
     if "join" in result:
         print(json.dumps({"join": result["join"]}, ensure_ascii=False, indent=2))
-    print(f"Summary: {args.output_dir.resolve() / 'clean_summary.json'}")
+    print(f"Summary: {args.output_dir.rstrip('/')}/clean_summary.json")
     return 0

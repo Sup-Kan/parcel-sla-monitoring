@@ -2,4 +2,10 @@ pyarrow==26.0.1
 duckdb==2.0.1
 numpy==2.5.0
 pandas==3.0.6
-pyspark==4.3.0
+pyspark==3.5.3
+kafka-python==2.2.21
+polars==2.2.0
+streamlit==1.68.0
+pytest==9.1.1
+setuptools==84.2.1
+altair==6.4.0

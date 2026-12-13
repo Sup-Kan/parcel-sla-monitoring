@@ -16,8 +16,8 @@ def main() -> int:
     parser = argparse.ArgumentParser(
         description="F02: compute parcel state, late parcels and terminal exceptions at an as_of cutoff"
     )
-    parser.add_argument("--f01-output-dir", type=Path, default=PROJECT_DIR / "clean_output")
-    parser.add_argument("--output-dir", type=Path, default=PROJECT_DIR / "parcel_status_output")
+    parser.add_argument("--f01-output-dir", default="hdfs://localhost:9000/project16/clean/L")
+    parser.add_argument("--output-dir", default="hdfs://localhost:9000/project16/serving/L")
     parser.add_argument("--as-of", required=True, help="ISO-8601 timestamp with timezone, e.g. 2026-12-12T00:00:00Z")
     parser.add_argument("--app-name", default="PROJECT_16_F02_Parcel_Status")
     args = parser.parse_args()
@@ -27,6 +27,6 @@ def main() -> int:
         print(f"F02 ERROR: {exc}", file=sys.stderr)
         return 1
     print(json.dumps(result, ensure_ascii=False, indent=2))
-    print(f"Summary: {args.output_dir.resolve() / 'parcel_status_summary.json'}")
+    print(f"Summary: {args.output_dir.rstrip('/')}/parcel_status_summary.json")
     return 0
 

@@ -19,12 +19,7 @@ htmlcov/
 !.env.example
 
 # Generated full-scale datasets. Keep small, intentional samples under data/sample/.
-/data/*.parquet
-/data/**/*.parquet
-/data/*.csv
-/data/**/*.csv
-!/data/sample/**/*.parquet
-!/data/sample/**/*.csv
+/data/
 REPORT_OUTLINE.md
 
 # Generated audit reports and detailed CSV exports

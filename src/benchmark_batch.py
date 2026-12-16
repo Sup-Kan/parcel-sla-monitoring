@@ -26,10 +26,18 @@ CONFIGS = {
 }
 
 
+def local_spark_path(path: Path) -> str:
+    """Qualify a staged local file so Spark does not resolve it against HDFS."""
+    resolved = path.resolve()
+    if os.name == "nt":
+        return f"file:///{resolved.as_posix()}"
+    return resolved.as_uri()
+
+
 def run_query(spark, root: Path, broadcast_hub: bool):
-    tracking = spark.read.parquet(str(root / "tracking.parquet"))
-    parcels = spark.read.parquet(str(root / "parcel.parquet"))
-    hubs = spark.read.parquet(str(root / "hub.parquet")).select("hub_id", "region")
+    tracking = spark.read.parquet(local_spark_path(root / "tracking.parquet"))
+    parcels = spark.read.parquet(local_spark_path(root / "parcel.parquet"))
+    hubs = spark.read.parquet(local_spark_path(root / "hub.parquet")).select("hub_id", "region")
     if broadcast_hub:
         hubs = F.broadcast(hubs)
     return (
@@ -87,7 +95,7 @@ def main() -> int:
                 sizes_mb = round(sum((raw_root / name).stat().st_size for name in
                                      ("tracking.parquet", "parcel.parquet", "hub.parquet")) / 2**20, 2)
                 input_files = 3
-                input_partitions = spark.read.parquet(str(root / "tracking.parquet")).rdd.getNumPartitions()
+                input_partitions = spark.read.parquet(local_spark_path(root / "tracking.parquet")).rdd.getNumPartitions()
                 times, signature = [], None
                 for _ in range(args.reps):
                     started = time.perf_counter()

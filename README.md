@@ -70,6 +70,12 @@ Yêu cầu kỹ thuật chung đặt ba mức S/M/L tương ứng 10%/50%/100% s
 .\infra\windows\run-scales.ps1
 ```
 
+hoặc chọn mức cụ thể:
+
+```powershell
+python -X utf8 src/generate_logistics_data.py --scale L --out-dir data\L
+```
+
 Mặc định script dùng .venv\Scripts\python.exe nếu có, nếu không thì gọi python. Nó tạo data\scales_sml_<timestamp>\S, M, L; lưu audit bên dưới thư mục đó và không ghi đè bộ hiện có trong data\L. Có thể chọn thư mục rỗng cụ thể:
 
 ```powershell
@@ -84,6 +90,12 @@ Uploader đưa ba bảng Parquet, manifest và ground truth lên HDFS. Ví dụ 
 foreach ($scale in @("S", "M", "L")) {
     python -X utf8 src\upload_raw_to_hdfs.py --input "data\scales_sml_run1\$scale" --hdfs "hdfs://localhost:9000/project16/raw/$scale"
 }
+```
+
+hoặc
+
+```powershell
+python -X utf8 src\upload_raw_to_hdfs.py --input data\L --hdfs hdfs://localhost:9000/project16/raw/L
 ```
 
 Nếu đường dẫn không đúng:
